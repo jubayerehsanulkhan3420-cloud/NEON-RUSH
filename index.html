@@ -1,0 +1,537 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEON RUSH | Racing Game</title>
+
+<style>
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  background: #050510;
+  color: white;
+  font-family: Arial, sans-serif;
+  overflow: hidden;
+}
+
+.game-container {
+  width: 100%;
+  height: 100dvh;
+  position: relative;
+  background: #080818;
+  overflow: hidden;
+}
+
+header {
+  position: absolute;
+  top: 15px;
+  left: 0;
+  width: 100%;
+  z-index: 5;
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  pointer-events: none;
+}
+
+.logo {
+  color: #00f5ff;
+  font-size: 23px;
+  font-weight: 900;
+  text-shadow: 0 0 15px #00f5ff;
+}
+
+.score-box {
+  text-align: center;
+  background: #11112ccc;
+  padding: 9px 18px;
+  border: 1px solid #00f5ff;
+  border-radius: 12px;
+}
+
+.score-box small {
+  color: #aaa;
+  font-size: 10px;
+}
+
+#score, #best {
+  font-size: 20px;
+  color: #00f5ff;
+  font-weight: bold;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: #050510c9;
+}
+
+.panel {
+  width: 85%;
+  max-width: 380px;
+  text-align: center;
+  padding: 30px 20px;
+  background: #111126;
+  border: 1px solid #00f5ff;
+  border-radius: 20px;
+  box-shadow: 0 0 35px #00eaff33;
+}
+
+.panel h1 {
+  font-size: 35px;
+  color: #00f5ff;
+  text-shadow: 0 0 15px #00f5ff;
+  margin-bottom: 12px;
+}
+
+.panel p {
+  color: #aaa;
+  line-height: 1.8;
+  margin-bottom: 20px;
+}
+
+button {
+  border: none;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+#startBtn {
+  padding: 14px 35px;
+  background: #00f5ff;
+  color: #050510;
+  border-radius: 30px;
+  font-size: 16px;
+  box-shadow: 0 0 20px #00f5ff66;
+}
+
+#startBtn:hover {
+  background: white;
+}
+
+.controls {
+  position: absolute;
+  bottom: 25px;
+  left: 0;
+  width: 100%;
+  display: flex;
+  justify-content: space-around;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.control-btn {
+  width: 65px;
+  height: 65px;
+  border-radius: 50%;
+  color: #00f5ff;
+  background: #10102dcc;
+  border: 2px solid #00f5ff;
+  font-size: 25px;
+  box-shadow: 0 0 15px #00f5ff44;
+  touch-action: none;
+  pointer-events: auto;
+}
+
+.control-btn:active {
+  background: #00f5ff;
+  color: black;
+}
+
+#nitro {
+  color: #ffb700;
+  border-color: #ffb700;
+  font-size: 13px;
+}
+
+@media (min-width: 700px) {
+  .controls {
+    bottom: 30px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<div class="game-container">
+
+<header>
+  <div class="logo">NEON RUSH</div>
+  <div class="score-box">
+    <small>SCORE</small>
+    <div id="score">0</div>
+  </div>
+  <div class="score-box">
+    <small>BEST</small>
+    <div id="best">0</div>
+  </div>
+</header>
+
+<canvas id="game"></canvas>
+
+<div class="overlay" id="overlay">
+  <div class="panel">
+    <h1 id="title">NEON RUSH</h1>
+    <p id="message">
+      Welcome to the future of racing!<br>
+      Dodge traffic. Use Nitro. Survive!
+    </p>
+    <button id="startBtn">START GAME</button>
+  </div>
+</div>
+
+<div class="controls">
+  <button class="control-btn" id="left">◀</button>
+  <button class="control-btn" id="nitro">NITRO</button>
+  <button class="control-btn" id="right">▶</button>
+</div>
+
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const scoreEl = document.getElementById("score");
+const bestEl = document.getElementById("best");
+const overlay = document.getElementById("overlay");
+
+let W, H;
+let running = false;
+let score = 0;
+let best = Number(localStorage.getItem("neonBest")) || 0;
+let speed = 5;
+let roadOffset = 0;
+let lastTime = 0;
+let spawnTimer = 0;
+let obstacles = [];
+let keys = {};
+let nitroOn = false;
+
+bestEl.textContent = best;
+
+const player = {
+  lane: 1,
+  x: 0,
+  y: 0,
+  width: 42,
+  height: 76
+};
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = canvas.clientWidth;
+  H = canvas.clientHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  player.y = H * 0.78;
+  player.x = laneX(player.lane, H * 0.78);
+}
+
+function roadWidth(y) {
+  return W * (0.35 + 0.55 * (y / H));
+}
+
+function laneX(lane, y) {
+  const width = roadWidth(y);
+  const left = (W - width) / 2;
+  return left + width * (lane + 0.5) / 3;
+}
+
+function drawRoad() {
+  const topY = H * 0.16;
+  const bottomY = H;
+
+  // Background
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, "#090923");
+  bg.addColorStop(1, "#17102e");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // City lights
+  for (let i = 0; i < 24; i++) {
+    const x = (i * 97) % W;
+    const y = (i * 137) % (H * 0.45);
+    ctx.fillStyle = i % 2 ? "#162c54" : "#29204c";
+    ctx.fillRect(x, y, 12, 35 + (i % 4) * 10);
+  }
+
+  // Road
+  const topWidth = roadWidth(topY);
+  const bottomWidth = roadWidth(bottomY);
+
+  ctx.beginPath();
+  ctx.moveTo((W - topWidth) / 2, topY);
+  ctx.lineTo((W + topWidth) / 2, topY);
+  ctx.lineTo((W + bottomWidth) / 2, bottomY);
+  ctx.lineTo((W - bottomWidth) / 2, bottomY);
+  ctx.closePath();
+
+  ctx.fillStyle = "#242438";
+  ctx.fill();
+
+  // Neon road borders
+  ctx.strokeStyle = "#00eaff";
+  ctx.lineWidth = 3;
+  ctx.shadowBlur = 12;
+  ctx.shadowColor = "#00eaff";
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Lane markings
+  for (let lane = 1; lane <= 2; lane++) {
+    for (let i = 0; i < 10; i++) {
+      const y = topY + ((i * 95 + roadOffset) % (H - topY));
+      const width = roadWidth(y);
+      const x = (W - width) / 2 + width * lane / 3;
+      const segmentHeight = 15 + y / H * 15;
+
+      ctx.fillStyle = "#aaa";
+      ctx.fillRect(x - 1.5, y, 3, segmentHeight);
+    }
+  }
+}
+
+function drawCar(x, y, color, scale = 1) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // Wheels
+  ctx.fillStyle = "#08080c";
+  ctx.fillRect(-23, -23, 8, 25);
+  ctx.fillRect(15, -23, 8, 25);
+  ctx.fillRect(-23, 15, 8, 25);
+  ctx.fillRect(15, 15, 8, 25);
+
+  // Body
+  ctx.fillStyle = color;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 14;
+
+  ctx.beginPath();
+  ctx.roundRect(-19, -38, 38, 76, 9);
+  ctx.fill();
+
+  ctx.shadowBlur = 0;
+
+  // Windows
+  ctx.fillStyle = "#101b32";
+  ctx.beginPath();
+  ctx.roundRect(-14, -22, 28, 21, 5);
+  ctx.fill();
+
+  ctx.fillStyle = "#192d49";
+  ctx.beginPath();
+  ctx.roundRect(-13, 7, 26, 16, 4);
+  ctx.fill();
+
+  // Lights
+  ctx.fillStyle = "#ff3030";
+  ctx.fillRect(-15, 29, 8, 4);
+  ctx.fillRect(7, 29, 8, 4);
+
+  ctx.restore();
+}
+
+function drawPlayer() {
+  drawCar(player.x, player.y, "#00dfff");
+}
+
+function drawObstacles() {
+  obstacles.forEach(car => {
+    drawCar(car.x, car.y, car.color, car.scale);
+  });
+}
+
+function spawnCar() {
+  const lane = Math.floor(Math.random() * 3);
+
+  obstacles.push({
+    lane,
+    x: laneX(lane, H * 0.20),
+    y: H * 0.20,
+    scale: 0.45,
+    color: ["#ff315b", "#ffb000", "#a45cff"][Math.floor(Math.random() * 3)]
+  });
+}
+
+function movePlayer(direction) {
+  if (!running) return;
+
+  player.lane = Math.max(0, Math.min(2, player.lane + direction));
+}
+
+function update(delta) {
+  const dt = Math.min(delta / 16.67, 2);
+
+  const boost = nitroOn ? 1.8 : 1;
+  const currentSpeed = speed * boost;
+
+  roadOffset = (roadOffset + currentSpeed * dt) % 95;
+
+  if (keys.ArrowLeft || keys.a) movePlayer(-1);
+  if (keys.ArrowRight || keys.d) movePlayer(1);
+
+  player.x += (laneX(player.lane, player.y) - player.x) * 0.18;
+
+  spawnTimer += delta;
+
+  if (spawnTimer > Math.max(450, 1100 - score * 2)) {
+    spawnCar();
+    spawnTimer = 0;
+  }
+
+  obstacles.forEach(car => {
+    car.y += currentSpeed * dt * 0.9;
+    car.scale = 0.45 + (car.y / H) * 0.6;
+    car.x = laneX(car.lane, car.y);
+  });
+
+  obstacles = obstacles.filter(car => car.y < H + 100);
+
+  // Collision detection
+  for (const car of obstacles) {
+    const hitX = Math.abs(car.x - player.x) < 34;
+    const hitY = Math.abs(car.y - player.y) < 65;
+
+    if (hitX && hitY) {
+      gameOver();
+      return;
+    }
+  }
+
+  score += currentSpeed * dt * 0.15;
+  speed = Math.min(5 + score / 300, 12);
+
+  scoreEl.textContent = Math.floor(score);
+}
+
+function draw() {
+  drawRoad();
+  drawObstacles();
+  drawPlayer();
+}
+
+function loop(timestamp) {
+  if (!running) return;
+
+  const delta = timestamp - lastTime;
+  lastTime = timestamp;
+
+  update(delta);
+  draw();
+
+  if (running) requestAnimationFrame(loop);
+}
+
+function startGame() {
+  score = 0;
+  speed = 5;
+  obstacles = [];
+  spawnTimer = 0;
+  roadOffset = 0;
+  player.lane = 1;
+  player.x = laneX(1, H * 0.78);
+  player.y = H * 0.78;
+
+  scoreEl.textContent = "0";
+  overlay.style.display = "none";
+
+  running = true;
+  lastTime = performance.now();
+
+  requestAnimationFrame(loop);
+}
+
+function gameOver() {
+  running = false;
+
+  const finalScore = Math.floor(score);
+
+  if (finalScore > best) {
+    best = finalScore;
+    localStorage.setItem("neonBest", best);
+    bestEl.textContent = best;
+  }
+
+  document.getElementById("title").textContent = "GAME OVER";
+  document.getElementById("message").innerHTML =
+    "Your Score: " + finalScore +
+    "<br>Best Score: " + best +
+    "<br>Can you beat your record?";
+
+  document.getElementById("startBtn").textContent = "PLAY AGAIN";
+  overlay.style.display = "flex";
+}
+
+document.getElementById("startBtn").addEventListener("click", startGame);
+
+document.getElementById("left").addEventListener("pointerdown", () => {
+  movePlayer(-1);
+});
+
+document.getElementById("right").addEventListener("pointerdown", () => {
+  movePlayer(1);
+});
+
+const nitroButton = document.getElementById("nitro");
+
+nitroButton.addEventListener("pointerdown", () => {
+  nitroOn = true;
+});
+
+["pointerup", "pointerleave", "pointercancel"].forEach(event => {
+  nitroButton.addEventListener(event, () => {
+    nitroOn = false;
+  });
+});
+
+window.addEventListener("keydown", e => {
+  if (["ArrowLeft", "ArrowRight", " "].includes(e.key)) {
+    e.preventDefault();
+  }
+
+  keys[e.key] = true;
+
+  if (e.key === "ArrowUp" || e.key === " ") {
+    nitroOn = true;
+  }
+});
+
+window.addEventListener("keyup", e => {
+  keys[e.key] = false;
+
+  if (e.key === "ArrowUp" || e.key === " ") {
+    nitroOn = false;
+  }
+});
+
+window.addEventListener("resize", resize);
+
+resize();
+draw();
+
+</script>
+</body>
+</html>
